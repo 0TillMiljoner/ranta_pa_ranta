@@ -50,6 +50,11 @@ input{
   color:white;
   font-size:1rem;
 }
+.small-note{
+  font-size:0.8rem;
+  color:#9ca3af;
+  margin-top:4px;
+}
 button{
   margin-top:16px;
   width:100%;
@@ -128,7 +133,7 @@ button:hover{
 <div class="card">
 
   <h1>Ränta på Ränta</h1>
-  <p class="subtitle">Se hur ditt kapital växer över tid – och hur mycket som är ren ränta.</p>
+  <p class="subtitle">Se hur ditt kapital växer över tid – och hur mycket som kommer från utdelning.</p>
 
   <label>Startkapital (kr)</label>
   <input id="start" type="number" placeholder="t.ex 10000">
@@ -136,8 +141,12 @@ button:hover{
   <label>Månadssparande (kr)</label>
   <input id="monthly" type="number" placeholder="t.ex 1000">
 
-  <label>Årlig avkastning (%)</label>
-  <input id="rate" type="number" step="0.1" placeholder="t.ex 8">
+  <label>Årlig kursutveckling (%)</label>
+  <input id="growth" type="number" step="0.1" placeholder="t.ex 8">
+
+  <label>Förväntad utdelning (%)</label>
+  <input id="dividend" type="number" step="0.1" placeholder="t.ex 2">
+  <div class="small-note">Antar att utdelningen återinvesteras – vi delar upp mellan kurs & utdelning.</div>
 
   <label>Antal år</label>
   <input id="years" type="number" placeholder="t.ex 10">
@@ -155,7 +164,7 @@ button:hover{
     <img src="https://upload.wikimedia.org/wikipedia/commons/a/a5/Instagram_icon.png" alt="Instagram">
     <div class="ig-text">
       Skapad av <span>@nolltillmiljoner</span><br>
-      Följ mig för mer aktie, ränta på ränta & ekonomi-content 🚀
+      Följ mig för mer aktier, utdelning & ränta-på-ränta-content 🚀
     </div>
   </a>
 
@@ -169,28 +178,45 @@ button:hover{
 let growthChart = null;
 
 function calc(){
-  let start   = parseFloat(document.getElementById("start").value)   || 0;
-  let monthly = parseFloat(document.getElementById("monthly").value) || 0;
-  let rate    = parseFloat(document.getElementById("rate").value) / 100;
-  let years   = parseFloat(document.getElementById("years").value);
+  let start    = parseFloat(document.getElementById("start").value)    || 0;
+  let monthly  = parseFloat(document.getElementById("monthly").value)  || 0;
+  let growth   = parseFloat(document.getElementById("growth").value);
+  let dividend = parseFloat(document.getElementById("dividend").value) || 0;
+  let years    = parseFloat(document.getElementById("years").value);
 
-  if(years <= 0 || isNaN(years) || isNaN(rate)){
-    alert("Fyll i minst avkastning och antal år.");
+  if(years <= 0 || isNaN(years) || isNaN(growth)){
+    alert("Fyll i minst kursutveckling och antal år.");
     return;
   }
 
-  let months = years * 12;
-  let monthlyRate = rate / 12;
+  let months = Math.round(years * 12);
+  let monthlyGrowthRate   = (growth   / 100) / 12;
+  let monthlyDividendRate = (dividend / 100) / 12;
 
-  // Beräkna slutvärde + totalt investerat
+  // Beräkning med uppdelning
   let total = start;
-  let invested = start + (monthly * months);
+  let invested = start;
+  let dividendEarned = 0;
+  let growthEarned   = 0;
 
   for(let i = 0; i < months; i++){
-    total = total * (1 + monthlyRate) + monthly;
+    // Kursutveckling på befintligt kapital
+    let beforeGrowth = total;
+    total = total * (1 + monthlyGrowthRate);
+    growthEarned += (total - beforeGrowth);
+
+    // Utdelning på kapitalet efter kursutveckling
+    let div = total * monthlyDividendRate;
+    total += div;
+    dividendEarned += div;
+
+    // Månadssparande
+    total += monthly;
+    invested += monthly;
   }
 
-  let interest = total - invested;
+  let interestTotal = total - invested;
+  let growthOnly    = interestTotal - dividendEarned;
 
   document.getElementById("res").style.display = "block";
   document.getElementById("res").innerHTML =
@@ -198,10 +224,15 @@ function calc(){
      <span class="highlight">${total.toLocaleString("sv-SE",{maximumFractionDigits:0})} kr</span>.<br><br>
      Du har själv satt in 
      <span class="highlight">${invested.toLocaleString("sv-SE",{maximumFractionDigits:0})} kr</span>.<br>
-     Räntan har tjänat dig 
-     <span class="highlight">${interest.toLocaleString("sv-SE",{maximumFractionDigits:0})} kr</span>.`;
+     Total avkastning/\"ränta\": 
+     <span class="highlight">${interestTotal.toLocaleString("sv-SE",{maximumFractionDigits:0})} kr</span>.<br><br>
+     Varav cirka 
+     <span class="highlight">${growthOnly.toLocaleString("sv-SE",{maximumFractionDigits:0})} kr</span> kommer från <b>kursutveckling</b><br>
+     och 
+     <span class="highlight">${dividendEarned.toLocaleString("sv-SE",{maximumFractionDigits:0})} kr</span> från <b>utdelning</b> (återinvesterad).<br><br>
+     Antagen årlig kurs: <span class="highlight">${growth.toFixed(1)}%</span>, utdelning: <span class="highlight">${dividend.toFixed(1)}%</span>.`;
 
-  // Beräkna värde per år för grafen
+  // Graf – simulera år för år med samma logik
   let labels = [];
   let data = [];
   let value = start;
@@ -209,20 +240,24 @@ function calc(){
   labels.push("0 år");
   data.push(Math.round(value));
 
-  for(let y = 1; y <= years; y++){
+  let yearsInt = Math.round(years);
+
+  for(let y = 1; y <= yearsInt; y++){
     for(let m = 0; m < 12; m++){
-      value = value * (1 + monthlyRate) + monthly;
+      let beforeGrowthYear = value;
+      value = value * (1 + monthlyGrowthRate);
+      let divYear = value * monthlyDividendRate;
+      value += divYear;
+      value += monthly;
     }
     labels.push(y + " år");
     data.push(Math.round(value));
   }
 
-  // Visa chart-container
   document.getElementById("chartWrapper").style.display = "block";
 
   let ctx = document.getElementById("growthChart").getContext("2d");
 
-  // Om graf finns, ta bort den innan vi ritar ny
   if(growthChart){
     growthChart.destroy();
   }
